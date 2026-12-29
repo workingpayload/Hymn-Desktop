@@ -1,5 +1,17 @@
 # Release notes
 
+## v2.2.1 — 2026-12-29
+
+More variety on Home, and daily mixes that are actually different from each other.
+
+### Improvements
+- **Daily mixes that don't repeat each other.** Every song now goes into one mix only, and each mix reaches a little further out from the favourite it's built from. The cards no longer share songs or cover art.
+- **Refresh brings new picks.** Refresh (or F5) used to keep most of the same favourites and artists. Now it moves on to a whole new set for every shelf and for your mixes.
+- **More variety on Home.** Recommended for you, Daily discover, "More like …" and From artists you follow now draw on a wider set of your favourites. No two shelves are built from the same song. From artists you follow also rotates through each artist's top songs instead of always showing the first few.
+
+### Notes
+- Your settings, library, downloads and history carry over untouched.
+
 ## v2.2.0 — 2026-11-25
 
 A brand-new Home, and Hymn in Windows' media controls.

@@ -20,7 +20,8 @@ Feature parity with the mobile app, minus Android-only pieces (see bottom of lis
 - **Home**: the date and a time-of-day greeting up top, a row of **mood chips** (each starts a
   queue for the mood, favourites first, leaving out hour-long compilations), a **featured
   carousel** (arrows, dots, trackpad or Shift + wheel; songs play or shuffle, albums and playlists
-  open), up to four **daily mixes** grown from different favourites, then a personalized feed like
+  open), up to four **daily mixes** grown from different favourites (no song or cover is shared
+  between them), then a personalized feed like
   mobile's: recently played, listen again, **new from artists you follow** (this and last year's
   releases, newest first), daily discover,
   recommended for you, "More like …", your artists, from artists you follow, forgotten favorites
@@ -28,7 +29,8 @@ Feature parity with the mobile app, minus Android-only pieces (see bottom of lis
   YouTube Music's shelves (song rows and album/artist/playlist cards). More shelves load as you
   scroll, then a "More from …" shelf per remaining followed artist. **Refresh** in the header (or
   F5) rebuilds the feed with the current shelves left on screen until the new ones arrive. Each
-  refresh rotates the seeds, artists and slices used, so the picks change. Otherwise the feed only
+  refresh moves on to the next set of seeds, artists and songs (no two shelves grow from the same
+  seed), so the picks change. Otherwise the feed only
   changes once a day. Songs you skip in the first 30 s are kept in `skips.json` for 60 days (a
   later full listen clears them). A song skipped once isn't offered as a new pick. Neither is one
   skipped twice anywhere, nor music by an artist you keep skipping and rarely play. A **List / Cards** switch in the
@@ -239,7 +241,7 @@ side hasn't been trimmed or tested on a Mac yet. Options:
 - `-PvlcDir=<dir>` — bundle a VLC from somewhere else (on macOS, `VLC.app/Contents/MacOS`).
 - `-PbundleVlc=false` — leave VLC out; the app then uses the VLC installed on the system.
 - `-PrequireVlc=true` — fail instead of warning when there is no VLC to bundle (used by CI).
-- `-PappVersion=1.2.3` — the version (default `2.2.0`), for the installer and the app itself
+- `-PappVersion=1.2.3` — the version (default `2.2.1`), for the installer and the app itself
   (Settings → About, and the update notice's comparison). It must be plain numbers, and the first
   one must be at least 1 for the DMG.
 
@@ -273,8 +275,8 @@ Release:
 git branch -M main
 git remote add origin https://github.com/workingpayload/Hymn-Desktop.git
 git push -u origin main
-git tag v2.2.0
-git push origin v2.2.0
+git tag v2.2.1
+git push origin v2.2.1
 ```
 
 The tag sets the version (`v1.2.3` → 1.2.3; `v1.2.3-beta` → 1.2.3, published as a pre-release).

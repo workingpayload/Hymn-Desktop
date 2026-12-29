@@ -103,9 +103,15 @@ class DesktopHomeFeedBuilderTest {
     fun refreshRotatesSeeds() = runBlocking {
         val first = FakeMusic()
         val second = FakeMusic()
-        DesktopHomeFeedBuilder(first, library, stats).initialFeed(refresh = 0)
-        DesktopHomeFeedBuilder(second, library, stats).initialFeed(refresh = 1)
+        val firstFeed = DesktopHomeFeedBuilder(first, library, stats).initialFeed(refresh = 0)
+        val secondFeed = DesktopHomeFeedBuilder(second, library, stats).initialFeed(refresh = 1)
         assertNotEquals(first.seedCalls.toSet(), second.seedCalls.toSet())
+        // A refresh brings a new "More like" seed, not the one just shown.
+        val moreLike = { feed: HomeFeed -> feed.sections.map { it.title }.first { it.startsWith("More like ") } }
+        assertNotEquals(moreLike(firstFeed), moreLike(secondFeed))
+        // "More like" grows from a song of its own, not one already seeding another shelf.
+        val likeSeed = moreLike(firstFeed).removePrefix("More like Song ")
+        assertTrue(first.seedCalls.none { likeSeed in it })
 
         // Same refresh, same feed: nothing reshuffles behind the listener's back.
         val again = FakeMusic()
@@ -175,6 +181,9 @@ class DesktopHomeFeedBuilderTest {
 
         assertTrue(home.mixes.toString(), home.mixes.size >= 2)
         assertEquals((1..home.mixes.size).toList(), home.mixes.map { it.number })
+        // Every track is in one mix only.
+        val mixSongs = home.mixes.flatMap { mix -> mix.songs.map { it.id } }
+        assertEquals(mixSongs.size, mixSongs.toSet().size)
     }
 
     private class FakeAccount(override val isAvailable: Boolean = true) : YouTubeAccountLibrary {

@@ -84,7 +84,7 @@ class DesktopHomeFeedBuilder(
     /** The feed plus today's daily mixes, which Home shows as their own row of cards. */
     suspend fun initialHome(refresh: Int = 0): DesktopHome = coroutineScope {
         artistPages.clear()
-        val key = DailyRotation.today() + refresh
+        val day = DailyRotation.today()
         val likedAsync = async { runCatching { library.likedSongs().first() }.getOrDefault(emptyList()) }
         val recentAsync = async { runCatching { library.recentlyPlayed().first() }.getOrDefault(emptyList()) }
         val followedAsync = async { runCatching { library.likedArtists().first() }.getOrDefault(emptyList()) }
@@ -116,15 +116,26 @@ class DesktopHomeFeedBuilder(
         this@DesktopHomeFeedBuilder.profile = profile
         val followed = followedAsync.await().sortedByDescending { profile.affinity(it.name) }
 
-        // Each refresh moves these windows along; within one refresh they're fixed.
-        val seeds = DailyRotation.pick(profile.seeds.filterNot(avoid::song), SEED_COUNT, key)
-        val discoverSeeds = DailyRotation.pick(profile.discoveryPool().filterNot(avoid::song), DISCOVER_SEEDS, key + 1)
-        val topSeed = seeds.firstOrNull()
-        val artistPicks = DailyRotation.pick(followed.take(ARTIST_POOL), SEED_COUNT, key)
+        // Each refresh moves these windows along by a whole window, so it brings in seeds and
+        // artists that weren't just on screen; within one refresh they're fixed. The first seed
+        // gets its own "More like" shelf and the rest feed "Recommended", and "Daily discover"
+        // starts from tracks neither of those used, so no two shelves grow from the same song.
+        val rotatingSeeds = DailyRotation.pick(profile.seeds.filterNot(avoid::song), SEED_COUNT + 1, day, spin = refresh)
+        val topSeed = rotatingSeeds.firstOrNull()
+        val seeds = rotatingSeeds.drop(1).ifEmpty { rotatingSeeds }
+        val usedSeedIds = rotatingSeeds.mapTo(HashSet()) { it.id }
+        val discoveryPool = profile.discoveryPool().filterNot(avoid::song)
+        val discoverSeeds = DailyRotation.pick(
+            discoveryPool.filterNot { it.id in usedSeedIds }.ifEmpty { discoveryPool },
+            DISCOVER_SEEDS,
+            day,
+            spin = refresh,
+        )
+        val artistPicks = DailyRotation.pick(followed.take(ARTIST_POOL), SEED_COUNT, day, spin = refresh)
         // New releases look across the listener's top follows, not only this refresh's picks.
         val pageArtists = (artistPicks + followed.take(RELEASE_ARTIST_COUNT)).distinctBy { it.id }
 
-        val mixesAsync = async { mixes(profile, avoid, key) }
+        val mixesAsync = async { mixes(profile, avoid, day, refresh) }
         val discoverAsync = async { recommendations(discoverSeeds) }
         val recommendedAsync = async { recommendations(seeds) }
         val relatedAsync = async {
@@ -166,7 +177,7 @@ class DesktopHomeFeedBuilder(
         addSongs("Recently played on YouTube", youTubeHistory.filterNot { avoid.song(it) })
 
         addSongs("Recently played", recent)
-        addSongs("Listen again", DailyRotation.pick(profile.heavyRotation.filterNot { avoid.song(it) }, SHELF_SIZE, key))
+        addSongs("Listen again", DailyRotation.pick(profile.heavyRotation.filterNot { avoid.song(it) }, SHELF_SIZE, day, spin = refresh))
 
         // Timely, and only ever from people the listener chose to follow, so it sits high up.
         val fetchedPages = artistPagesAsync.await()
@@ -192,7 +203,9 @@ class DesktopHomeFeedBuilder(
         addSongs(
             "From artists you follow",
             ShelfRanker.rank(
-                artistPages.flatMap { it.topSongs.take(ARTIST_PICKS) }.filterNot { avoid.song(it) },
+                // A different few of each artist's top songs each day and refresh, not always the first.
+                artistPages.flatMap { DailyRotation.pick(it.topSongs, ARTIST_PICKS, day, spin = refresh) }
+                    .filterNot { avoid.song(it) },
                 profile,
                 SHELF_SIZE,
                 exclude = shown,
@@ -254,25 +267,32 @@ class DesktopHomeFeedBuilder(
     }
 
     /**
-     * Daily mixes for [key]'s day and refresh, each grown from a different favourite. One request
-     * per mix; the same anchors reuse the mixes already built.
+     * Daily mixes for [day] and [refresh], each grown from a different favourite. Two hops per mix
+     * (the anchor's related tracks, then those of its closest match) give each mix enough of its
+     * own material once tracks shared between anchors are split up, so no two mixes share songs or
+     * covers. The same anchors reuse the mixes already built.
      */
-    private suspend fun mixes(profile: TasteProfile, avoid: Avoid, key: Long): List<DailyMix> = coroutineScope {
-        val anchors = DailyMixes.anchors(profile, MIX_COUNT, key).filterNot { avoid.song(it) }
+    private suspend fun mixes(profile: TasteProfile, avoid: Avoid, day: Long, refresh: Int): List<DailyMix> = coroutineScope {
+        val anchors = DailyMixes.anchors(profile, MIX_COUNT, day, spin = refresh).filterNot { avoid.song(it) }
         if (anchors.size < MIN_MIXES) return@coroutineScope emptyList()
         val ids = anchors.map { it.id }
         mixCache?.takeIf { it.first == ids }?.let { return@coroutineScope it.second }
-        val mixes = anchors
-            .map { seed -> async { runCatching { music.relatedTo(seed.id) }.getOrDefault(emptyList()) } }
-            .awaitAll()
-            .mapIndexedNotNull { index, related ->
-                DailyMixes.assemble(
-                    number = index + 1,
-                    seed = anchors[index],
-                    related = related.filterNot { avoid.song(it) },
-                    limit = MIX_SIZE,
-                )
+        val anchorIds = ids.toHashSet()
+        val related = anchors
+            .map { seed ->
+                async {
+                    val first = runCatching { music.relatedTo(seed.id) }
+                        .getOrDefault(emptyList())
+                        .filterNot { it.id in anchorIds || avoid.song(it) }
+                    val branch = first.firstOrNull()
+                        ?.let { next -> runCatching { music.relatedTo(next.id) }.getOrDefault(emptyList()) }
+                        .orEmpty()
+                        .filterNot { avoid.song(it) }
+                    (first + branch).distinctBy { it.id }
+                }
             }
+            .awaitAll()
+        val mixes = DailyMixes.assembleAll(anchors, related, MIX_SIZE)
             .takeIf { it.size >= MIN_MIXES }
             .orEmpty()
         if (mixes.isNotEmpty()) mixCache = ids to mixes
@@ -378,7 +398,8 @@ class DesktopHomeFeedBuilder(
         private const val MOOD_MAX_PER_ARTIST = 2
         private const val MOOD_MAX_DURATION_MS = 15 * 60_000L
 
-        private const val SEED_POOL = 8
+        /** Favourites (one per artist) that the shelf seeds rotate through. */
+        private const val SEED_POOL = 16
         private const val SEED_COUNT = 4
         private const val SHELF_SIZE = 12
         private const val DISCOVER_SEEDS = 3
